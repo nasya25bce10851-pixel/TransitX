@@ -1,0 +1,18 @@
+{
+  "name": "transitx-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express REST API server for TransitX",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "firebase-admin": "^14.6.0"
+  }
+}
