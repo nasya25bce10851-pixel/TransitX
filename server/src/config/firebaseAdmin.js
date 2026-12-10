@@ -1,5 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +35,7 @@ const adminApp = getApps().length
     });
 
 const adminAuth = getAuth(adminApp);
+const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId || '(default)');
 
 export async function verifyFirebaseToken(idToken) {
   return adminAuth.verifyIdToken(idToken);
@@ -100,4 +102,48 @@ export async function fetchUserProfileWithCallerToken({ uid, email, emailVerifie
     assignedVehicleId: profile?.assignedVehicleId || '',
     assignedRouteId: profile?.assignedRouteId || '',
   };
+}
+
+
+/** Create a staff account without signing the current administrator out. */
+export async function createStaffAccount({ email, displayName, role, assignedVehicleId = '', assignedRouteId = '', createdBy }) {
+  if (!['driver', 'admin'].includes(role)) {
+    throw new Error('Staff accounts must use the driver or admin role.');
+  }
+
+  const userRecord = await adminAuth.createUser({
+    email: email.trim().toLowerCase(),
+    displayName: displayName.trim(),
+    emailVerified: false,
+    disabled: false,
+  });
+
+  try {
+    await adminDb.collection('users').doc(userRecord.uid).set({
+      uid: userRecord.uid,
+      email: userRecord.email || email.trim().toLowerCase(),
+      displayName: displayName.trim(),
+      role,
+      assignedVehicleId: role === 'driver' ? assignedVehicleId : '',
+      assignedRouteId: role === 'driver' ? assignedRouteId : '',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    if (role === 'admin') {
+      await adminDb.collection('admins').doc(userRecord.uid).set({
+        uid: userRecord.uid,
+        grantedBy: createdBy,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    const passwordResetLink = await adminAuth.generatePasswordResetLink(userRecord.email);
+    return { uid: userRecord.uid, email: userRecord.email, passwordResetLink };
+  } catch (error) {
+    await adminDb.collection('users').doc(userRecord.uid).delete().catch(() => {});
+    await adminDb.collection('admins').doc(userRecord.uid).delete().catch(() => {});
+    await adminAuth.deleteUser(userRecord.uid).catch(() => {});
+    throw error;
+  }
 }

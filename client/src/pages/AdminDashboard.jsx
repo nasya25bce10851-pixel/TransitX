@@ -53,7 +53,7 @@ import {
   loadAdminControlRoomData,
   persistDeduplicatedAlertNotification,
 } from '../services/adminCrudService';
-import { fetchAdminOverview } from '../services/api';
+import { createStaffAccount, fetchAdminOverview } from '../services/api';
 import {
   ALERT_TYPE_META,
   evaluateFleetAnomalies,
@@ -84,6 +84,14 @@ export default function AdminDashboard() {
   const [usersError, setUsersError] = useState('');
   const [savingUid, setSavingUid] = useState('');
   const [roleNotice, setRoleNotice] = useState('');
+  const [staffName, setStaffName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffRole, setStaffRole] = useState('driver');
+  const [staffVehicle, setStaffVehicle] = useState('');
+  const [staffRoute, setStaffRoute] = useState('');
+  const [creatingStaff, setCreatingStaff] = useState(false);
+  const [staffError, setStaffError] = useState('');
+  const [staffResetLink, setStaffResetLink] = useState('');
 
   const [corridorFilter, setCorridorFilter] = useState('all');
   const [alertFilter, setAlertFilter] = useState('all');
@@ -224,6 +232,31 @@ export default function AdminDashboard() {
       setUsersError(err instanceof Error ? err.message : 'Unable to update user role');
     } finally {
       setSavingUid('');
+    }
+  };
+
+  const handleCreateStaffAccount = async (event) => {
+    event.preventDefault();
+    setStaffError('');
+    setStaffResetLink('');
+    setCreatingStaff(true);
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const result = await createStaffAccount(idToken, {
+        email: staffEmail,
+        displayName: staffName,
+        role: staffRole,
+        assignedVehicleId: staffRole === 'driver' ? staffVehicle : '',
+        assignedRouteId: staffRole === 'driver' ? staffRoute : '',
+      });
+      setStaffResetLink(result.account.passwordResetLink);
+      setStaffName('');
+      setStaffEmail('');
+      await loadUsers();
+    } catch (err) {
+      setStaffError(err instanceof Error ? err.message : 'Unable to create staff account.');
+    } finally {
+      setCreatingStaff(false);
     }
   };
 
@@ -783,6 +816,41 @@ export default function AdminDashboard() {
           {roleNotice && (
             <p className="mt-3 text-xs font-medium text-[var(--tx-nominal)]">{roleNotice}</p>
           )}
+
+          <div className="mt-4 rounded-lg border border-[var(--tx-border)] bg-[var(--tx-bg)] p-4">
+            <h3 className="text-sm font-semibold text-[var(--tx-text)]">Create Driver or Admin Account</h3>
+            <p className="mt-1 text-xs text-[var(--tx-text-muted)]">Creates a Firebase Authentication account without signing you out. A password-reset link is generated for the new user to set their password.</p>
+            <form onSubmit={handleCreateStaffAccount} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Input id="staff-name" label="Full name" value={staffName} onChange={(e) => setStaffName(e.target.value)} required minLength={2} />
+              <Input id="staff-email" label="Email address" type="email" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} required />
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--tx-text-muted)]" htmlFor="staff-role">Account role</label>
+                <SelectDropdown id="staff-role" value={staffRole} onChange={(e) => setStaffRole(e.target.value)} options={[{ value: 'driver', label: 'Driver' }, { value: 'admin', label: 'Admin' }]} />
+              </div>
+              {staffRole === 'driver' && (
+                <>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-[var(--tx-text-muted)]" htmlFor="staff-vehicle">Assigned vehicle</label>
+                    <SelectDropdown id="staff-vehicle" value={staffVehicle} onChange={(e) => setStaffVehicle(e.target.value)} options={[{ value: '', label: 'Choose vehicle' }, ...vehicles.map((v) => ({ value: v.id, label: v.id }))]} />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-[var(--tx-text-muted)]" htmlFor="staff-route">Assigned route</label>
+                    <SelectDropdown id="staff-route" value={staffRoute} onChange={(e) => setStaffRoute(e.target.value)} options={[{ value: '', label: 'Choose route' }, ...routes.map((r) => ({ value: r.id, label: r.name }))]} />
+                  </div>
+                </>
+              )}
+              <div className="flex items-end">
+                <Button type="submit" loading={creatingStaff} disabled={!staffName.trim() || !staffEmail.trim() || (staffRole === 'driver' && (!staffVehicle || !staffRoute))} className="w-full">Create Staff Account</Button>
+              </div>
+            </form>
+            {staffError && <p role="alert" className="mt-3 text-xs text-[var(--tx-critical)]">{staffError}</p>}
+            {staffResetLink && (
+              <div className="mt-3 rounded-md border border-[var(--tx-nominal)]/40 p-3 text-xs">
+                <p className="font-semibold text-[var(--tx-nominal)]">Account created. Share this password setup link with the new user:</p>
+                <a className="mt-1 block break-all text-[var(--tx-accent)] underline" href={staffResetLink} target="_blank" rel="noreferrer">{staffResetLink}</a>
+              </div>
+            )}
+          </div>
 
           <div className="mt-4">
             {loadingUsers ? (
