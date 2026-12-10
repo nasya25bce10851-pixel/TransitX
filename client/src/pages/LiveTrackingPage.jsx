@@ -61,6 +61,17 @@ export default function LiveTrackingPage() {
   );
 
   const simulatorRef = useRef(null);
+  const routesByIdRef = useRef(transit.routesById);
+  const stopsByIdRef = useRef(transit.stopsById);
+  const tripsRef = useRef(transit.trips);
+  const vehiclesRef = useRef(transit.vehicles);
+
+  useEffect(() => {
+    routesByIdRef.current = transit.routesById;
+    stopsByIdRef.current = transit.stopsById;
+    tripsRef.current = transit.trips;
+    vehiclesRef.current = transit.vehicles;
+  }, [transit.routesById, transit.stopsById, transit.trips, transit.vehicles]);
 
   useEffect(() => {
     if (!canSeePrivate && viewingMode !== 'public') {
@@ -68,15 +79,24 @@ export default function LiveTrackingPage() {
     }
   }, [canSeePrivate, viewingMode]);
 
-  // Live 1s clock tick for fresh last-seen timestamps without reloading page
+  // Live clock tick for fresh last-seen timestamps without reloading page
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 2000);
     return () => clearInterval(id);
   }, []);
 
+  const simCandidateKey = useMemo(
+    () =>
+      (transit.vehicles || [])
+        .filter((v) => v.gpsStatus !== 'real')
+        .map((v) => `${v.id}:${v.gpsStatus}`)
+        .join(','),
+    [transit.vehicles]
+  );
+
   // Multi-vehicle corridor simulator (pushes >= 5 vehicles through shared realtimeTrackingEngine)
   useEffect(() => {
-    if (!isSimPlaying || forceGpsUnavailable || !transit.vehicles.length) {
+    if (!isSimPlaying || forceGpsUnavailable || !simCandidateKey) {
       if (simulatorRef.current) {
         simulatorRef.current.stop();
         simulatorRef.current = null;
@@ -84,19 +104,19 @@ export default function LiveTrackingPage() {
       return undefined;
     }
 
-    const simCandidates = transit.vehicles.filter((v) => v.gpsStatus !== 'real');
+    const simCandidates = (vehiclesRef.current || []).filter((v) => v.gpsStatus !== 'real');
     if (simCandidates.length === 0) return undefined;
 
     const tripsByVehicleId = Object.fromEntries(
-      transit.trips
+      (tripsRef.current || [])
         .filter((t) => t.status === 'in_progress' || t.status === 'delayed')
         .map((t) => [t.vehicleId, t])
     );
 
     const sim = createMultiVehicleSimulator({
       vehicles: simCandidates,
-      routesById: transit.routesById,
-      stopsById: transit.stopsById,
+      routesById: routesByIdRef.current,
+      stopsById: stopsByIdRef.current,
       tripsByVehicleId,
       intervalMs: 2200,
       onTick: (batch) => {
@@ -112,14 +132,7 @@ export default function LiveTrackingPage() {
         simulatorRef.current = null;
       }
     };
-  }, [
-    isSimPlaying,
-    forceGpsUnavailable,
-    transit.vehicles.length,
-    transit.routesById,
-    transit.stopsById,
-    transit.trips,
-  ]);
+  }, [isSimPlaying, forceGpsUnavailable, simCandidateKey]);
 
   const effectiveMode = canSeePrivate ? viewingMode : 'public';
 
