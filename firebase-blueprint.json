@@ -1,0 +1,206 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated TransitX user account metadata and RBAC role assignment (no passwords).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["passenger", "driver", "admin"] },
+        "assignedVehicleId": { "type": "string", "maxLength": 32 },
+        "assignedRouteId": { "type": "string", "maxLength": 32 },
+        "organizationId": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "assignedVehicleId", "assignedRouteId", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Controlled administrator privilege document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Transit agency, enterprise shuttle operator, or commercial fleet organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["public_authority", "private_enterprise", "commercial_fleet"] },
+        "visibilityScope": { "type": "string", "enum": ["public", "private"] },
+        "contactEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "active": { "type": "boolean" },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "type", "visibilityScope", "contactEmail", "active", "isSampleData", "updatedAt"]
+    },
+    "Route": {
+      "title": "Route",
+      "description": "Fixed or shuttle corridor linking ordered stops.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "organizationId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "mode": { "type": "string", "enum": ["Public Bus", "Electric Bus", "Corporate Shuttle", "Commercial Van"] },
+        "color": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "headwayMinutes": { "type": "number" },
+        "stopIds": { "type": "array" },
+        "active": { "type": "boolean" },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "organizationId", "visibility", "mode", "color", "headwayMinutes", "stopIds", "active", "isSampleData", "updatedAt"]
+    },
+    "Stop": {
+      "title": "Stop",
+      "description": "Physical boarding station or hub along one or more routes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "routeIds": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "zone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "accessible": { "type": "boolean" },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "routeIds", "latitude", "longitude", "zone", "visibility", "accessible", "isSampleData", "updatedAt"]
+    },
+    "DriverProvisioning": {
+      "title": "DriverProvisioning",
+      "description": "Pre-provisioned driver operational profile linking badge, license, organization, route, and vehicle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "licenseNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "linkedUserUid": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "assignedVehicleId": { "type": "string", "maxLength": 32 },
+        "assignedRouteId": { "type": "string", "maxLength": 32 },
+        "shiftWindow": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["available", "on_duty", "off_duty"] },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "employeeCode", "displayName", "licenseNumber", "linkedUserUid", "organizationId", "assignedVehicleId", "assignedRouteId", "shiftWindow", "status", "isSampleData", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Persistent fleet vehicle record with registration, assignment, organization, and operational status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registrationNumber": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "vehicleType": { "type": "string", "enum": ["Public Bus", "Electric Bus", "Corporate Shuttle", "Commercial Van"] },
+        "model": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "assignedDriverId": { "type": "string", "maxLength": 128 },
+        "assignedRouteId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "organizationId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "operationalStatus": { "type": "string", "enum": ["in_service", "delayed", "charging", "maintenance", "standby"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "capacity": { "type": "number" },
+        "batteryPct": { "type": "number" },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "registrationNumber", "vehicleType", "model", "assignedDriverId", "assignedRouteId", "organizationId", "operationalStatus", "visibility", "capacity", "batteryPct", "isSampleData", "updatedAt"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Active or scheduled transit run executed by a vehicle and driver on a route.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "routeId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "driverId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "organizationId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "status": { "type": "string", "enum": ["scheduled", "in_progress", "completed", "delayed"] },
+        "currentStopIndex": { "type": "number" },
+        "delayMinutes": { "type": "number" },
+        "isSampleData": { "type": "boolean" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "vehicleId", "routeId", "driverId", "organizationId", "visibility", "status", "currentStopIndex", "delayMinutes", "isSampleData", "startedAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Operational alert or service notice targeted to a user or role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetRole": { "type": "string", "enum": ["passenger", "driver", "admin"] },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "relatedVehicleId": { "type": "string", "maxLength": 32 },
+        "read": { "type": "boolean" },
+        "isSampleData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "targetRole", "severity", "title", "message", "relatedVehicleId", "read", "isSampleData", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User authentication profiles and RBAC role assignments."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Controlled administrator allowlist documents."
+    },
+    "/organizations/{organizationId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Transit authorities and private fleet organizations."
+    },
+    "/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/Route" },
+      "description": "Public and private transit corridors."
+    },
+    "/stops/{stopId}": {
+      "schema": { "$ref": "#/entities/Stop" },
+      "description": "Station and shuttle stop locations."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverProvisioning" },
+      "description": "Driver provisioning records linking license, vehicle, route, and organization."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Public buses and private/commercial fleet vehicles."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Active and scheduled vehicle trips."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Role-targeted alerts and operational notifications."
+    }
+  }
+}

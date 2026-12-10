@@ -1,0 +1,6 @@
+{
+  "name": "TransitX",
+  "description": "Urban rapid transit operations, fleet telemetry, corridor mapping, and ridership analytics platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

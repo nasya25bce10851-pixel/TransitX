@@ -1,0 +1,21 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "driver_assignments": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || (auth.token.email_verified == true && auth.token.email == 'thakur.nasya@gmail.com'))",
+        ".write": "auth != null && auth.token.email_verified == true && auth.token.email == 'thakur.nasya@gmail.com'"
+      }
+    },
+    "gps_live": {
+      ".indexOn": ["activeTripId", "visibility", "gpsSource", "timestamp"],
+      ".read": "auth != null && ((auth.token.email_verified == true && auth.token.email == 'thakur.nasya@gmail.com') || (query.orderByChild == 'visibility' && query.equalTo == 'public'))",
+      "$vehicleId": {
+        ".read": "auth != null && (data.child('visibility').val() == 'public' || (auth.token.email_verified == true && auth.token.email == 'thakur.nasya@gmail.com') || root.child('driver_assignments').child(auth.uid).val() == $vehicleId)",
+        ".write": "auth != null && ((auth.token.email_verified == true && auth.token.email == 'thakur.nasya@gmail.com') || root.child('driver_assignments').child(auth.uid).val() == $vehicleId)",
+        ".validate": "newData.hasChildren(['latitude', 'longitude', 'speed', 'heading', 'accuracy', 'timestamp', 'activeTripId', 'gpsSource', 'visibility', 'isSampleData']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 200 && newData.child('heading').isNumber() && newData.child('heading').val() >= 0 && newData.child('heading').val() <= 360 && newData.child('accuracy').isNumber() && newData.child('accuracy').val() > 0 && newData.child('timestamp').isNumber() && newData.child('activeTripId').isString() && newData.child('activeTripId').val().length <= 32 && (newData.child('gpsSource').val() == 'real' || newData.child('gpsSource').val() == 'simulated') && (newData.child('visibility').val() == 'public' || newData.child('visibility').val() == 'private') && newData.child('isSampleData').isBoolean() && (!newData.child('driverUid').exists() || (newData.child('driverUid').isString() && newData.child('driverUid').val().length <= 128))"
+      }
+    }
+  }
+}

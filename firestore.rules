@@ -1,0 +1,552 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'thakur.nasya@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isDriver() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
+    }
+
+    function isAssignedDriverToVehicle(vehicleId) {
+      return isDriver()
+        && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedVehicleId == vehicleId
+          || (
+            exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+            && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.assignedDriverId == request.auth.uid
+          )
+        );
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 32));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'assignedVehicleId',
+          'assignedRouteId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'assignedVehicleId',
+          'assignedRouteId',
+          'organizationId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role in ['passenger', 'driver', 'admin']
+        && data.assignedVehicleId is string && data.assignedVehicleId.size() <= 32
+        && data.assignedRouteId is string && data.assignedRouteId.size() <= 32
+        && (!('organizationId' in data) || (data.organizationId is string && data.organizationId.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'type', 'visibilityScope', 'contactEmail', 'active', 'isSampleData', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'type', 'visibilityScope', 'contactEmail', 'active', 'isSampleData', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 16
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.type in ['public_authority', 'private_enterprise', 'commercial_fleet']
+        && data.visibilityScope in ['public', 'private']
+        && data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 254
+        && data.active is bool
+        && data.isSampleData is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoute(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'organizationId', 'visibility', 'mode', 'color', 'headwayMinutes', 'stopIds', 'active', 'isSampleData', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'organizationId', 'visibility', 'mode', 'color', 'headwayMinutes', 'stopIds', 'active', 'isSampleData', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 16
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidId(data.organizationId)
+        && data.visibility in ['public', 'private']
+        && data.mode in ['Public Bus', 'Electric Bus', 'Corporate Shuttle', 'Commercial Van']
+        && data.color is string && data.color.size() >= 4 && data.color.size() <= 16
+        && data.headwayMinutes is number && data.headwayMinutes >= 1 && data.headwayMinutes <= 180
+        && isValidStringArray(data.stopIds, 30)
+        && data.active is bool
+        && data.isSampleData is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStop(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'routeIds', 'latitude', 'longitude', 'zone', 'visibility', 'accessible', 'isSampleData', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'routeIds', 'latitude', 'longitude', 'zone', 'visibility', 'accessible', 'isSampleData', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 16
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidStringArray(data.routeIds, 10)
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 40
+        && data.visibility in ['public', 'private']
+        && data.accessible is bool
+        && data.isSampleData is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverRecord(data) {
+      return data.keys().hasAll([
+          'id', 'employeeCode', 'displayName', 'licenseNumber', 'linkedUserUid', 'organizationId', 'assignedVehicleId', 'assignedRouteId', 'shiftWindow', 'status', 'isSampleData', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'employeeCode', 'displayName', 'licenseNumber', 'linkedUserUid', 'organizationId', 'assignedVehicleId', 'assignedRouteId', 'shiftWindow', 'status', 'isSampleData', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.employeeCode is string && data.employeeCode.size() >= 2 && data.employeeCode.size() <= 24
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.licenseNumber is string && data.licenseNumber.size() >= 4 && data.licenseNumber.size() <= 32
+        && data.linkedUserUid is string && data.linkedUserUid.size() <= 128
+        && isValidId(data.organizationId)
+        && data.assignedVehicleId is string && data.assignedVehicleId.size() <= 32
+        && data.assignedRouteId is string && data.assignedRouteId.size() <= 32
+        && data.shiftWindow is string && data.shiftWindow.size() >= 3 && data.shiftWindow.size() <= 40
+        && data.status in ['available', 'on_duty', 'off_duty']
+        && data.isSampleData is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'id',
+          'registrationNumber',
+          'vehicleType',
+          'model',
+          'assignedDriverId',
+          'assignedRouteId',
+          'organizationId',
+          'operationalStatus',
+          'visibility',
+          'capacity',
+          'batteryPct',
+          'isSampleData',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'registrationNumber',
+          'vehicleType',
+          'model',
+          'assignedDriverId',
+          'assignedRouteId',
+          'organizationId',
+          'operationalStatus',
+          'visibility',
+          'capacity',
+          'batteryPct',
+          'isSampleData',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.registrationNumber is string && data.registrationNumber.size() >= 4 && data.registrationNumber.size() <= 24
+        && data.vehicleType in ['Public Bus', 'Electric Bus', 'Corporate Shuttle', 'Commercial Van']
+        && data.model is string && data.model.size() >= 2 && data.model.size() <= 80
+        && data.assignedDriverId is string && data.assignedDriverId.size() <= 128
+        && data.assignedRouteId is string && data.assignedRouteId.size() >= 1 && data.assignedRouteId.size() <= 32
+        && isValidId(data.organizationId)
+        && data.operationalStatus in ['in_service', 'delayed', 'charging', 'maintenance', 'standby']
+        && data.visibility in ['public', 'private']
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 300
+        && data.batteryPct is number && data.batteryPct >= 0 && data.batteryPct <= 100
+        && data.isSampleData is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'id', 'vehicleId', 'routeId', 'driverId', 'organizationId', 'visibility', 'status', 'currentStopIndex', 'delayMinutes', 'isSampleData', 'startedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'vehicleId', 'routeId', 'driverId', 'organizationId', 'visibility', 'status', 'currentStopIndex', 'delayMinutes', 'isSampleData', 'startedAt', 'endedAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.vehicleId)
+        && isValidId(data.routeId)
+        && data.driverId is string && data.driverId.size() >= 2 && data.driverId.size() <= 128
+        && isValidId(data.organizationId)
+        && data.visibility in ['public', 'private']
+        && data.status in ['scheduled', 'in_progress', 'completed', 'delayed']
+        && data.currentStopIndex is int && data.currentStopIndex >= 0 && data.currentStopIndex <= 100
+        && data.delayMinutes is number && data.delayMinutes >= 0 && data.delayMinutes <= 180
+        && data.isSampleData is bool
+        && data.startedAt is timestamp
+        && (!('endedAt' in data) || data.endedAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id', 'recipientUid', 'targetRole', 'severity', 'title', 'message', 'relatedVehicleId', 'read', 'isSampleData', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recipientUid', 'targetRole', 'severity', 'title', 'message', 'relatedVehicleId', 'read', 'isSampleData', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
+        && data.targetRole in ['passenger', 'driver', 'admin']
+        && data.severity in ['info', 'warning', 'critical']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 400
+        && data.relatedVehicleId is string && data.relatedVehicleId.size() <= 32
+        && data.read is bool
+        && data.isSampleData is bool
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && (
+          (
+            isOwner(userId)
+            && incoming().uid == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'passenger'
+            && incoming().assignedVehicleId == ''
+            && incoming().assignedRouteId == ''
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+          ) || (
+            isAdmin()
+            && incoming().uid == userId
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ) || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'role',
+              'assignedVehicleId',
+              'assignedRouteId',
+              'organizationId',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminMarker(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    match /organizations/{organizationId} {
+      allow get: if isSignedIn() && isValidId(organizationId) && (
+        existing().visibilityScope == 'public' || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.visibilityScope == 'public' || isAdmin()
+      );
+      allow create: if isValidId(organizationId)
+        && isAdmin()
+        && isValidOrganization(incoming())
+        && incoming().id == organizationId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(organizationId)
+        && isAdmin()
+        && isValidOrganization(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(organizationId) && isAdmin();
+    }
+
+    match /routes/{routeId} {
+      allow get: if isSignedIn() && isValidId(routeId) && (
+        existing().visibility == 'public' || isAdmin() || isDriver()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.visibility == 'public' || isAdmin() || isDriver()
+      );
+      allow create: if isValidId(routeId)
+        && isAdmin()
+        && isValidRoute(incoming())
+        && incoming().id == routeId
+        && exists(/databases/$(database)/documents/organizations/$(incoming().organizationId))
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(routeId)
+        && isAdmin()
+        && isValidRoute(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(routeId) && isAdmin();
+    }
+
+    match /stops/{stopId} {
+      allow get: if isSignedIn() && isValidId(stopId) && (
+        existing().visibility == 'public' || isAdmin() || isDriver()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.visibility == 'public' || isAdmin() || isDriver()
+      );
+      allow create: if isValidId(stopId)
+        && isAdmin()
+        && isValidStop(incoming())
+        && incoming().id == stopId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(stopId)
+        && isAdmin()
+        && isValidStop(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(stopId) && isAdmin();
+    }
+
+    match /drivers/{driverId} {
+      // Driver provisioning records contain license numbers — isolate PII to admin or linked user
+      allow get: if isSignedIn() && isValidId(driverId) && (
+        isAdmin() || existing().linkedUserUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.linkedUserUid == request.auth.uid
+      );
+      allow create: if isValidId(driverId)
+        && isAdmin()
+        && isValidDriverRecord(incoming())
+        && incoming().id == driverId
+        && exists(/databases/$(database)/documents/organizations/$(incoming().organizationId))
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(driverId)
+        && isAdmin()
+        && isValidDriverRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if isSignedIn() && isValidId(vehicleId) && (
+        existing().visibility == 'public'
+        || isAdmin()
+        || isAssignedDriverToVehicle(vehicleId)
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.visibility == 'public'
+        || isAdmin()
+        || resource.data.assignedDriverId == request.auth.uid
+        || (isDriver() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.assignedVehicleId == resource.data.id)
+      );
+
+      allow create: if isValidId(vehicleId)
+        && isAdmin()
+        && isValidVehicle(incoming())
+        && incoming().id == vehicleId
+        && exists(/databases/$(database)/documents/organizations/$(incoming().organizationId))
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isAssignedDriverToVehicle(vehicleId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'operationalStatus',
+              'batteryPct',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /trips/{tripId} {
+      allow get: if isSignedIn() && isValidId(tripId) && (
+        existing().visibility == 'public'
+        || isAdmin()
+        || existing().driverId == request.auth.uid
+        || isAssignedDriverToVehicle(existing().vehicleId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.visibility == 'public'
+        || isAdmin()
+        || resource.data.driverId == request.auth.uid
+      );
+      allow create: if isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().id == tripId
+        && exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId))
+        && exists(/databases/$(database)/documents/routes/$(incoming().routeId))
+        && incoming().startedAt == request.time
+        && incoming().updatedAt == request.time
+        && !('endedAt' in incoming())
+        && (
+          isAdmin()
+          || (
+            isAssignedDriverToVehicle(incoming().vehicleId)
+            && incoming().driverId == request.auth.uid
+            && incoming().status == 'in_progress'
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().id == existing().id
+        && incoming().startedAt == existing().startedAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'completed'
+        && (incoming().status != 'completed' || ('endedAt' in incoming() && incoming().endedAt == request.time))
+        && (
+          isAdmin()
+          || (
+            (existing().driverId == request.auth.uid || isAssignedDriverToVehicle(existing().vehicleId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'currentStopIndex',
+              'delayMinutes',
+              'endedAt',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(tripId) && isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientUid == request.auth.uid
+        || existing().targetRole == 'passenger'
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid
+        || resource.data.targetRole == 'passenger'
+        || isAdmin()
+      );
+      allow create: if isValidId(notificationId)
+        && isAdmin()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            existing().recipientUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+  }
+}
