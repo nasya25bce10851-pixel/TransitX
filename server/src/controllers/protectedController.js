@@ -1,3 +1,4 @@
+import { createStaffAccount } from '../config/firebaseAdmin.js';
 export function getAuthenticatedProfile(req, res) {
   res.status(200).json({
     status: 'ok',
@@ -141,4 +142,33 @@ export function authorizeAdminMutation(req, res) {
     resource,
     verifiedAt: new Date().toISOString(),
   });
+}
+
+
+export async function provisionStaffAccount(req, res, next) {
+  try {
+    const { email, displayName, role, assignedVehicleId = '', assignedRouteId = '' } = req.body || {};
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ status: 'error', message: 'Enter a valid email address.' });
+    }
+    if (typeof displayName !== 'string' || displayName.trim().length < 2 || displayName.trim().length > 80) {
+      return res.status(400).json({ status: 'error', message: 'Name must be between 2 and 80 characters.' });
+    }
+    if (!['driver', 'admin'].includes(role)) {
+      return res.status(400).json({ status: 'error', message: 'Role must be driver or admin.' });
+    }
+    if (role === 'driver' && (!assignedVehicleId || !assignedRouteId)) {
+      return res.status(400).json({ status: 'error', message: 'Drivers need an assigned vehicle and route.' });
+    }
+
+    const account = await createStaffAccount({
+      email, displayName, role, assignedVehicleId, assignedRouteId, createdBy: req.user.uid,
+    });
+    return res.status(201).json({ status: 'ok', account });
+  } catch (error) {
+    if (error?.code === 'auth/email-already-exists') {
+      return res.status(409).json({ status: 'error', message: 'An account with this email already exists.' });
+    }
+    return next(error);
+  }
 }

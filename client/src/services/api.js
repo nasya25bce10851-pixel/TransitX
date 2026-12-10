@@ -101,3 +101,7 @@ export function fetchAdminOverview(idToken) {
 export function verifyAdminServerAction(idToken, payload) {
   return postAuthorized('/api/admin/authorize-mutation', idToken, payload);
 }
+
+export function createStaffAccount(idToken, payload) {
+  return postAuthorized('/api/admin/users', idToken, payload);
+}

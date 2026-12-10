@@ -176,14 +176,16 @@ export default function MapCanvas({
       if (!coords || coords.length < 2) return;
 
       const isHighlighted = !selectedRouteId || selectedRouteId === route.id;
-      const polyline = L.polyline(coords, {
+      L.polyline(coords, {
         color: route.color || '#3B82F6',
         weight: isHighlighted ? 4.5 : 2.5,
         opacity: isHighlighted ? 0.9 : 0.3,
         dashArray: route.visibility === 'private' ? '8 6' : undefined,
+        interactive: false,
       }).addTo(routeGroup);
 
-      polyline.bindTooltip(`${route.name} (${route.visibility})`, { sticky: true });
+      // Route names are already shown in the side panel; keep lines non-interactive
+      // so pointer movement during zooming cannot trigger transient labels.
     });
 
     const stopMap = new Map();
@@ -224,10 +226,9 @@ export default function MapCanvas({
         fillOpacity: 1,
       }).addTo(stopGroup);
 
-      stopDot.bindTooltip(
-        `${stop.name}${stop.code ? ` (${stop.code})` : ''}`,
-        { direction: 'top' }
-      );
+      // Keep map navigation visually clean during zoom/tile redraws.
+      // Stop selection remains available through the marker click handler.
+
 
       stopDot.on('click', () => {
         if (onSelectStopRef.current) onSelectStopRef.current(stop);
@@ -330,7 +331,7 @@ export default function MapCanvas({
   return (
     <div
       ref={containerRef}
-      className={`relative overflow-hidden ${className}`}
+      className={`relative z-0 overflow-hidden ${className}`}
       aria-label="TransitX OpenStreetMap real-time transit map"
     />
   );
